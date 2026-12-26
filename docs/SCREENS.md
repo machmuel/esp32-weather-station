@@ -18,10 +18,15 @@ The default view, 800×480.
 - **Header** — city and region on the left, SNTP clock and date centred, link
   status on the right, then refresh and settings buttons.
 - **Current card** — animated condition icon on its tinted sky tile, temperature,
-  condition text, and six readings: apparent temperature, humidity, wind (m/s),
-  pressure, precipitation, and sunrise/sunset.
-- **Forecast row** — seven days. `Today` is always first; the rest carry the
-  short weekday and a `DD.MM` date.
+  condition text, and six colour-coded readings: apparent temperature, humidity,
+  wind (m/s), pressure, precipitation, and sunrise/sunset. Its right side
+  alternates every 12 seconds between the hourly forecast and a 24-hour line
+  chart for temperature and precipitation in mm.
+- **Forecast row** — seven days. `Today` is highlighted; the rest carry the short
+  weekday and a `DD.MM` date. Temperatures shift from cool blues to warm amber
+  and orange, while weekends and holidays retain their calendar colours.
+
+![Temperature and precipitation chart](img/weather-chart.svg)
 
 Saturday is marked amber, Sunday red — the stripe along the top of the card and
 the weekday name both change colour.

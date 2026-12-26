@@ -22,6 +22,10 @@ extern "C" {
 #define UI_COL_ACCENT  lv_color_hex(0x38BDF8)
 #define UI_COL_WARM    lv_color_hex(0xFBBF24)
 #define UI_COL_COOL    lv_color_hex(0x60A5FA)
+#define UI_COL_MINT    lv_color_hex(0x4ADE80)
+#define UI_COL_CYAN    lv_color_hex(0x22D3EE)
+#define UI_COL_VIOLET  lv_color_hex(0xC4B5FD)
+#define UI_COL_ORANGE  lv_color_hex(0xFB923C)
 #define UI_COL_DANGER  lv_color_hex(0xF87171)
 /* Sundays and public holidays, the way a wall calendar prints them. */
 #define UI_COL_DAYOFF  lv_color_hex(0xFF6B6B)

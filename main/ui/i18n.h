@@ -117,6 +117,8 @@ typedef enum {
     X(STR_STAT_PRESSURE,   "PRESSURE",         "ДАВЛЕНИЕ",          "LUFTDRUCK")                   \
     X(STR_STAT_PRECIP,     "PRECIPITATION",    "ОСАДКИ",            "NIEDERSCHLAG")                \
     X(STR_STAT_SUN,        "SUNRISE / SUNSET", "ВОСХОД / ЗАКАТ",    "AUFGANG / UNTERGANG")         \
+    X(STR_CHART_TEMP,      "TEMP °C",           "ТЕМП. °C",          "TEMP °C")                     \
+    X(STR_CHART_PRECIP,    "RAIN mm",           "ОСАДКИ мм",         "REGEN mm")                    \
     X(STR_UNIT_MS,         "m/s",              "м/с",               "m/s")                         \
     X(STR_UNIT_HPA,        "hPa",              "гПа",               "hPa")                         \
     X(STR_UNIT_MM,         "mm",               "мм",                "mm")                          \

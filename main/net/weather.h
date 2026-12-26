@@ -12,7 +12,7 @@ extern "C" {
 #define WEATHER_MAX_DAYS 7
 
 /*
- * Hours kept for the next-24-hours strip.
+ * Hours kept for the next-24-hours strip and temperature/precipitation chart.
  *
  * Open-Meteo's hourly series is on exact hour boundaries and forecast_hours=24
  * starts at the current hour, so this is one full day forward with no gaps and
@@ -52,6 +52,7 @@ typedef struct {
 typedef struct {
     char time[20]; /* local ISO8601, "2026-09-05T17:00" */
     float temp_c;
+    float precip_mm; /* precipitation during this hour */
     float precip_prob_pct;
     int code;    /* WMO weather interpretation code */
     bool is_day; /* the API reports this per hour, so night icons stay right */

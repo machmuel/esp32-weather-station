@@ -23,7 +23,7 @@ static const char *TAG = "weather";
     "&wind_speed_unit=ms"                                                             \
     /* forecast_hours begins at the current hour rather than at midnight, so the
      * strip always starts with the hour the operator is standing in. */            \
-    "&hourly=temperature_2m,precipitation_probability,weather_code,is_day"            \
+    "&hourly=temperature_2m,precipitation,precipitation_probability,weather_code,is_day" \
     "&forecast_hours=%d"                                                              \
     "&timezone=auto&forecast_days=%d"
 
@@ -128,6 +128,7 @@ static esp_err_t parse_forecast(const char *body, weather_data_t *out)
             weather_hour_t *h = &out->hours[i];
             daily_str(hourly, "time", i, h->time, sizeof(h->time));
             h->temp_c = daily_num(hourly, "temperature_2m", i, 0);
+            h->precip_mm = daily_num(hourly, "precipitation", i, 0);
             h->precip_prob_pct = daily_num(hourly, "precipitation_probability", i, 0);
             h->code = (int)daily_num(hourly, "weather_code", i, 0);
             /* is_day comes per hour, so an 02:00 column gets the moon and not

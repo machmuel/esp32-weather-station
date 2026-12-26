@@ -102,6 +102,7 @@
 #define LV_USE_MSGBOX    1
 #define LV_USE_SPINNER   1
 #define LV_USE_ANIMIMG   1
+#define LV_USE_CHART     1
 
 #define LV_USE_THEME_DEFAULT 1
 #define LV_THEME_DEFAULT_DARK 1

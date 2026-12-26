@@ -17,7 +17,7 @@ static const char *TAG = "ui.weather";
 /* ---- Layout ---------------------------------------------------------------
  * A 12 px outer margin, and three bands down the screen:
  *   header    city | clock | link + buttons
- *   today     conditions, the next 24 hours, and the readings
+ *   today     conditions, an alternating hourly/chart panel, and readings
  *   forecast  seven day cards with 8 px gutters
  *
  * At 800x480 that is header 0..62, today 64..274, forecast 286..466 with 104 px
@@ -78,8 +78,8 @@ static const char *TAG = "ui.weather";
 #define HERO_ICON  CUR_V(88)
 
 /*
- * The next 24 hours: eight columns at three-hour steps, four across and two
- * down in the right half of today's card.
+ * The hourly view: eight columns at three-hour steps, four across and two down
+ * in the right half of today's card. It alternates with the 24-hour chart.
  *
  * The API returns every hour and all 24 are kept, but 24 columns is 32 px each
  * - narrower than the two digits of a temperature. Three-hourly is what a
@@ -100,9 +100,17 @@ static const char *TAG = "ui.weather";
 #define HOURLY_STEP   3
 #define HOURLY_ICON   CUR_V(24)
 #define HOURLY_X      CUR_X(392)                           /* card-relative */
-#define HOURLY_COL_W  ((CURRENT_W - HOURLY_X) / HOURLY_COLS)
+#define HOURLY_W      (CURRENT_W - HOURLY_X - CUR_X(12))
+#define HOURLY_H      CUR_V(138)
+#define HOURLY_COL_W  (HOURLY_W / HOURLY_COLS)
 #define HOURLY_ROW_H  CUR_V(68)
 #define HOURLY_Y0     CUR_V(6)
+#define CHART_X       CUR_X(32)
+#define CHART_Y       CUR_V(20)
+#define CHART_W       (HOURLY_W - 2 * CUR_X(32))
+#define CHART_H       CUR_V(96)
+#define CHART_TIME_Y  CUR_V(120)
+#define CHART_TIME_SLOTS 4
 
 /*
  * The readings, in one row along the bottom of the same card.
@@ -139,17 +147,31 @@ static lv_obj_t *s_updated;
 static lv_obj_t *s_refresh_btn;
 
 static lv_obj_t *s_current_card;
+static lv_obj_t *s_current_accent;
 static lv_obj_t *s_icon; /* rebuilt on every update — it is a tree of shapes */
 static lv_obj_t *s_temp;
 static lv_obj_t *s_condition;
 static lv_obj_t *s_stat_name[STAT_COUNT];
 static lv_obj_t *s_stat_value[STAT_COUNT];
 
-static lv_obj_t *s_hour_card;
+static lv_obj_t *s_hour_view;
+static lv_obj_t *s_chart_view;
+static lv_obj_t *s_temp_chart;
+static lv_chart_series_t *s_temp_series;
+static lv_chart_series_t *s_precip_series;
+static lv_obj_t *s_chart_temp_label;
+static lv_obj_t *s_chart_precip_label;
+static lv_obj_t *s_chart_temp_max;
+static lv_obj_t *s_chart_temp_min;
+static lv_obj_t *s_chart_precip_max;
+static lv_obj_t *s_chart_precip_min;
+static lv_obj_t *s_chart_time[CHART_TIME_SLOTS];
+static bool s_chart_ready;
 static lv_obj_t *s_hour_time[HOURLY_SLOTS];
 static lv_obj_t *s_hour_icon[HOURLY_SLOTS];
 static lv_obj_t *s_hour_temp[HOURLY_SLOTS];
 static lv_obj_t *s_hour_precip[HOURLY_SLOTS];
+static bool s_showing_chart;
 
 static lv_obj_t *s_day_card[WEATHER_MAX_DAYS];
 static lv_obj_t *s_day_name[WEATHER_MAX_DAYS];
@@ -171,6 +193,57 @@ static const str_id_t k_stat_names[STAT_COUNT] = {
     STR_STAT_FEELS, STR_STAT_HUMIDITY, STR_STAT_WIND,
     STR_STAT_PRESSURE, STR_STAT_PRECIP, STR_STAT_SUN,
 };
+
+static lv_color_t stat_color(int index)
+{
+    switch (index) {
+    case 0: return UI_COL_ORANGE;
+    case 1: return UI_COL_CYAN;
+    case 2: return UI_COL_MINT;
+    case 3: return UI_COL_VIOLET;
+    case 4: return UI_COL_COOL;
+    case 5: return UI_COL_WARM;
+    default: return UI_COL_TEXT;
+    }
+}
+
+static lv_color_t temperature_color(float temp_c)
+{
+    if (temp_c <= 5.0f) {
+        return UI_COL_COOL;
+    }
+    if (temp_c <= 15.0f) {
+        return UI_COL_CYAN;
+    }
+    if (temp_c >= 28.0f) {
+        return UI_COL_ORANGE;
+    }
+    if (temp_c >= 22.0f) {
+        return UI_COL_WARM;
+    }
+    return UI_COL_TEXT;
+}
+
+static lv_color_t condition_color(weather_icon_t kind)
+{
+    switch (kind) {
+    case WICON_SUN:
+    case WICON_PARTLY_DAY:
+        return UI_COL_WARM;
+    case WICON_MOON:
+    case WICON_PARTLY_NIGHT:
+    case WICON_THUNDER:
+        return UI_COL_VIOLET;
+    case WICON_DRIZZLE:
+    case WICON_RAIN:
+    case WICON_SNOW:
+        return UI_COL_CYAN;
+    case WICON_CLOUD:
+    case WICON_FOG:
+    default:
+        return UI_COL_ACCENT;
+    }
+}
 
 /** @brief "2026-07-31T14:00" -> "14:00", or "--:--" if unparseable. */
 static const char *time_of_day(const char *iso, char *buf, size_t buf_sz)
@@ -328,6 +401,15 @@ static void build_current_card(void)
     lv_obj_set_size(s_current_card, SCREEN_W - 2 * MARGIN, CURRENT_H);
     lv_obj_set_pos(s_current_card, MARGIN, CURRENT_Y);
 
+    s_current_accent = lv_obj_create(s_current_card);
+    lv_obj_remove_style_all(s_current_accent);
+    lv_obj_set_size(s_current_accent, CURRENT_W - CUR_X(36), CUR_V(3));
+    lv_obj_set_pos(s_current_accent, CUR_X(18), 0);
+    lv_obj_set_style_bg_color(s_current_accent, UI_COL_ACCENT, 0);
+    lv_obj_set_style_bg_opa(s_current_accent, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(s_current_accent, LV_RADIUS_CIRCLE, 0);
+    lv_obj_clear_flag(s_current_accent, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+
     s_icon = weather_icon_create(s_current_card, WICON_CLOUD, HERO_ICON, true);
     lv_obj_set_pos(s_icon, CUR_X(24), CUR_V(18));
 
@@ -340,9 +422,27 @@ static void build_current_card(void)
     /* One row of six along the bottom: name over value, evenly spaced. */
     for (int i = 0; i < STAT_COUNT; i++) {
         int x = i * STAT_COL_W;
+        lv_obj_t *tile = lv_obj_create(s_current_card);
+        lv_obj_remove_style_all(tile);
+        lv_obj_set_size(tile, STAT_COL_W - CUR_X(8), CUR_V(56));
+        lv_obj_set_pos(tile, x + CUR_X(4), STATS_Y - CUR_V(8));
+        lv_obj_set_style_bg_color(tile, stat_color(i), 0);
+        lv_obj_set_style_bg_opa(tile, LV_OPA_30, 0);
+        lv_obj_set_style_radius(tile, 10, 0);
+        lv_obj_clear_flag(tile, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+
+        lv_obj_t *marker = lv_obj_create(s_current_card);
+        lv_obj_remove_style_all(marker);
+        lv_obj_set_size(marker, CUR_X(22), CUR_V(3));
+        lv_obj_set_pos(marker, x + (STAT_COL_W - CUR_X(22)) / 2, STATS_Y - CUR_V(6));
+        lv_obj_set_style_bg_color(marker, stat_color(i), 0);
+        lv_obj_set_style_bg_opa(marker, LV_OPA_COVER, 0);
+        lv_obj_set_style_radius(marker, LV_RADIUS_CIRCLE, 0);
+        lv_obj_clear_flag(marker, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+
         s_stat_name[i] = make_label(s_current_card, &lv_font_ui_12, UI_COL_MUTED, x, STATS_Y, "");
-        s_stat_value[i] =
-            make_label(s_current_card, &lv_font_ui_18, UI_COL_TEXT, x, STATS_Y + CUR_V(20), "--");
+        s_stat_value[i] = make_label(s_current_card, &lv_font_ui_18, stat_color(i), x,
+                                     STATS_Y + CUR_V(20), "--");
 
         /* Centred in their column so the six read as a row rather than as six
          * left-aligned fragments of different lengths. */
@@ -363,20 +463,22 @@ static void build_current_card(void)
  */
 static void build_hourly(void)
 {
-    /* No card of its own: these live in the right half of today's card, so the
-     * hours read as a continuation of the conditions beside them. */
-    s_hour_card = s_current_card;
+    s_hour_view = lv_obj_create(s_current_card);
+    lv_obj_remove_style_all(s_hour_view);
+    lv_obj_set_size(s_hour_view, HOURLY_W, HOURLY_H);
+    lv_obj_set_pos(s_hour_view, HOURLY_X, HOURLY_Y0);
+    lv_obj_clear_flag(s_hour_view, LV_OBJ_FLAG_SCROLLABLE);
 
     for (int i = 0; i < HOURLY_SLOTS; i++) {
-        const int x = HOURLY_X + (i % HOURLY_COLS) * HOURLY_COL_W;
-        const int y = HOURLY_Y0 + (i / HOURLY_COLS) * HOURLY_ROW_H;
+        const int x = (i % HOURLY_COLS) * HOURLY_COL_W;
+        const int y = (i / HOURLY_COLS) * HOURLY_ROW_H;
 
-        s_hour_time[i] = make_label(s_hour_card, &lv_font_ui_12, UI_COL_MUTED, x, y, "--:--");
-        s_hour_temp[i] = make_label(s_hour_card, &lv_font_ui_16, UI_COL_TEXT, x, y + CUR_V(42), "--°");
+        s_hour_time[i] = make_label(s_hour_view, &lv_font_ui_12, UI_COL_MUTED, x, y, "--:--");
+        s_hour_temp[i] = make_label(s_hour_view, &lv_font_ui_16, UI_COL_TEXT, x, y + CUR_V(42), "--°");
         /* Empty below the threshold, so a dry day shows nothing rather than a
          * grid of zeroes. */
         s_hour_precip[i] =
-            make_label(s_hour_card, &lv_font_ui_12, UI_COL_COOL,
+            make_label(s_hour_view, &lv_font_ui_12, UI_COL_COOL,
                        x + HOURLY_COL_W / 2 + CUR_X(14), y + CUR_V(44), "");
 
         lv_obj_t *centred[] = {s_hour_time[i], s_hour_temp[i]};
@@ -385,8 +487,136 @@ static void build_hourly(void)
             lv_obj_set_style_text_align(centred[k], LV_TEXT_ALIGN_CENTER, 0);
         }
 
-        s_hour_icon[i] = weather_icon_create(s_hour_card, WICON_CLOUD, HOURLY_ICON, false);
+        s_hour_icon[i] = weather_icon_create(s_hour_view, WICON_CLOUD, HOURLY_ICON, false);
         lv_obj_set_pos(s_hour_icon[i], x + (HOURLY_COL_W - HOURLY_ICON) / 2, y + CUR_V(16));
+    }
+
+    s_chart_view = lv_obj_create(s_current_card);
+    lv_obj_remove_style_all(s_chart_view);
+    lv_obj_set_size(s_chart_view, HOURLY_W, HOURLY_H);
+    lv_obj_set_pos(s_chart_view, HOURLY_X, HOURLY_Y0);
+    lv_obj_clear_flag(s_chart_view, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(s_chart_view, LV_OBJ_FLAG_HIDDEN);
+
+    s_chart_temp_label = make_label(s_chart_view, &lv_font_ui_12, UI_COL_WARM, 0, 0, "");
+    s_chart_precip_label =
+        make_label(s_chart_view, &lv_font_ui_12, UI_COL_COOL, CUR_X(105), 0, "");
+    s_chart_temp_max = make_label(s_chart_view, &lv_font_ui_12, UI_COL_WARM, 0, CHART_Y, "--");
+    s_chart_temp_min =
+        make_label(s_chart_view, &lv_font_ui_12, UI_COL_WARM, 0, CHART_Y + CHART_H - CUR_V(12), "--");
+    s_chart_precip_max = make_label(s_chart_view, &lv_font_ui_12, UI_COL_COOL,
+                                    HOURLY_W - CUR_X(32), CHART_Y, "--");
+    s_chart_precip_min = make_label(s_chart_view, &lv_font_ui_12, UI_COL_COOL,
+                                    HOURLY_W - CUR_X(32), CHART_Y + CHART_H - CUR_V(12), "0");
+
+    s_temp_chart = lv_chart_create(s_chart_view);
+    lv_obj_set_size(s_temp_chart, CHART_W, CHART_H);
+    lv_obj_set_pos(s_temp_chart, CHART_X, CHART_Y);
+    lv_obj_set_style_bg_opa(s_temp_chart, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_temp_chart, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(s_temp_chart, 0, LV_PART_MAIN);
+    lv_obj_set_style_line_color(s_temp_chart, UI_COL_CARD_HI, LV_PART_MAIN);
+    lv_obj_set_style_line_width(s_temp_chart, 1, LV_PART_MAIN);
+    lv_obj_set_style_line_width(s_temp_chart, 3, LV_PART_ITEMS);
+    lv_chart_set_type(s_temp_chart, LV_CHART_TYPE_LINE);
+    lv_chart_set_point_count(s_temp_chart, WEATHER_MAX_HOURS);
+    lv_chart_set_div_line_count(s_temp_chart, 3, 0);
+    s_temp_series = lv_chart_add_series(s_temp_chart, UI_COL_WARM, LV_CHART_AXIS_PRIMARY_Y);
+    s_precip_series = lv_chart_add_series(s_temp_chart, UI_COL_COOL, LV_CHART_AXIS_SECONDARY_Y);
+    if (!s_temp_series || !s_precip_series) {
+        ESP_LOGE(TAG, "could not allocate weather chart series");
+        return;
+    }
+    s_chart_ready = true;
+
+    for (int i = 0; i < CHART_TIME_SLOTS; i++) {
+        const int x = CHART_X + (CHART_W * i) / CHART_TIME_SLOTS;
+        s_chart_time[i] = make_label(s_chart_view, &lv_font_ui_12, UI_COL_MUTED, x,
+                                     CHART_TIME_Y, "");
+        lv_obj_set_width(s_chart_time[i], CUR_X(44));
+        lv_obj_set_style_text_align(s_chart_time[i], i == 0 ? LV_TEXT_ALIGN_LEFT :
+                                    LV_TEXT_ALIGN_CENTER, 0);
+    }
+}
+
+static void update_chart(void)
+{
+    if (!s_chart_ready) {
+        return;
+    }
+
+    float temp_min = 0.0f;
+    float temp_max = 0.0f;
+    float precip_max = 0.0f;
+
+    if (s_data.hour_count > 0) {
+        temp_min = temp_max = s_data.hours[0].temp_c;
+        for (int i = 0; i < s_data.hour_count; i++) {
+            if (s_data.hours[i].temp_c < temp_min) {
+                temp_min = s_data.hours[i].temp_c;
+            }
+            if (s_data.hours[i].temp_c > temp_max) {
+                temp_max = s_data.hours[i].temp_c;
+            }
+            if (s_data.hours[i].precip_mm > precip_max) {
+                precip_max = s_data.hours[i].precip_mm;
+            }
+        }
+    }
+
+    int temp_axis_min = (int)floorf(temp_min / 5.0f) * 5 - 2;
+    int temp_axis_max = (int)ceilf(temp_max / 5.0f) * 5 + 2;
+    if (temp_axis_max <= temp_axis_min) temp_axis_max = temp_axis_min + 5;
+    float precip_axis_max = ceilf(fmaxf(precip_max, 0.5f) * 2.0f) / 2.0f;
+    int precip_axis_tenths = (int)lroundf(precip_axis_max * 10.0f);
+
+    lv_chart_set_range(s_temp_chart, LV_CHART_AXIS_PRIMARY_Y,
+                       temp_axis_min * 10, temp_axis_max * 10);
+    lv_chart_set_range(s_temp_chart, LV_CHART_AXIS_SECONDARY_Y, 0, precip_axis_tenths);
+    lv_label_set_text_fmt(s_chart_temp_max, "%d°", temp_axis_max);
+    lv_label_set_text_fmt(s_chart_temp_min, "%d°", temp_axis_min);
+    lv_label_set_text_fmt(s_chart_precip_max, "%.1f", precip_axis_max);
+
+    for (int i = 0; i < WEATHER_MAX_HOURS; i++) {
+        if (i < s_data.hour_count) {
+            lv_chart_set_value_by_id(s_temp_chart, s_temp_series, i,
+                                     (int32_t)lroundf(s_data.hours[i].temp_c * 10.0f));
+            lv_chart_set_value_by_id(s_temp_chart, s_precip_series, i,
+                                     (int32_t)lroundf(fmaxf(s_data.hours[i].precip_mm, 0.0f)
+                                                     * 10.0f));
+        } else {
+            lv_chart_set_value_by_id(s_temp_chart, s_temp_series, i, LV_CHART_POINT_NONE);
+            lv_chart_set_value_by_id(s_temp_chart, s_precip_series, i, LV_CHART_POINT_NONE);
+        }
+    }
+
+    for (int i = 0; i < CHART_TIME_SLOTS; i++) {
+        const int hour_index = i * 6;
+        if (hour_index < s_data.hour_count) {
+            char time[8];
+            lv_label_set_text(s_chart_time[i],
+                              time_of_day(s_data.hours[hour_index].time, time, sizeof(time)));
+        } else {
+            lv_label_set_text(s_chart_time[i], "");
+        }
+    }
+    lv_chart_refresh(s_temp_chart);
+}
+
+static void hourly_view_timer_cb(lv_timer_t *timer)
+{
+    (void)timer;
+    if (!s_chart_ready || !s_has_data || s_data.hour_count == 0) {
+        return;
+    }
+
+    s_showing_chart = !s_showing_chart;
+    if (s_showing_chart) {
+        lv_obj_add_flag(s_hour_view, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_clear_flag(s_chart_view, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(s_chart_view, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_clear_flag(s_hour_view, LV_OBJ_FLAG_HIDDEN);
     }
 }
 
@@ -399,6 +629,10 @@ static void build_forecast(void)
         ui_style_card(card);
         lv_obj_set_size(card, CARD_W, FORECAST_H);
         lv_obj_set_pos(card, x, FORECAST_Y);
+        if (i == 0) {
+            lv_obj_set_style_border_color(card, UI_COL_ACCENT, 0);
+            lv_obj_set_style_border_width(card, 1, 0);
+        }
         s_day_card[i] = card;
 
         /* Accent stripe along the top edge, shown only on days off. */
@@ -450,6 +684,7 @@ lv_obj_t *ui_weather_create(void)
     build_forecast();
 
     lv_timer_create(clock_timer_cb, 1000, NULL);
+    lv_timer_create(hourly_view_timer_cb, 12000, NULL);
     ui_weather_retranslate();
     return s_scr;
 }
@@ -479,12 +714,16 @@ static void render(void)
     /* The icon is a tree of shapes, so a change of conditions means a rebuild.
      * Deleting it also stops the animations attached to it. */
     lv_obj_delete(s_icon);
-    s_icon = weather_icon_create(s_current_card, weather_code_icon(c->code, c->is_day), HERO_ICON,
-                                 true);
-    lv_obj_set_pos(s_icon, 24, 18);
+    const weather_icon_t current_kind = weather_code_icon(c->code, c->is_day);
+    const lv_color_t current_color = condition_color(current_kind);
+    s_icon = weather_icon_create(s_current_card, current_kind, HERO_ICON, true);
+    lv_obj_set_pos(s_icon, CUR_X(24), CUR_V(18));
+    lv_obj_set_style_bg_color(s_current_accent, current_color, 0);
 
     lv_label_set_text_fmt(s_temp, "%d°", (int)lroundf(c->temp_c));
+    lv_obj_set_style_text_color(s_temp, temperature_color(c->temp_c), 0);
     lv_label_set_text(s_condition, T(i18n_wmo_string(c->code)));
+    lv_obj_set_style_text_color(s_condition, current_color, 0);
 
     lv_label_set_text_fmt(s_stat_value[0], "%d°C", (int)lroundf(c->feels_c));
     lv_label_set_text_fmt(s_stat_value[1], "%d %%", (int)lroundf(c->humidity_pct));
@@ -505,14 +744,7 @@ static void render(void)
     char hhmm[8];
     lv_label_set_text_fmt(s_updated, T(STR_UPDATED), time_of_day(c->time, hhmm, sizeof(hhmm)));
 
-    /*
-     * The next 24 hours, in the right half of this same card.
-     *
-     * Each slot is cleared individually rather than hiding a container: the
-     * container is now today's card, and hiding it would take the temperature
-     * and the readings with it. An hour with no data shows nothing at all —
-     * dashes would suggest a flat forecast rather than an absent one.
-     */
+    /* The compact hourly view and the graph share one panel and alternate. */
     for (int i = 0; i < HOURLY_SLOTS; i++) {
         const int idx = i * HOURLY_STEP;
         const bool have = idx < s_data.hour_count;
@@ -529,6 +761,8 @@ static void render(void)
         char buf[8];
         lv_label_set_text(s_hour_time[i], time_of_day(h->time, buf, sizeof(buf)));
         lv_label_set_text_fmt(s_hour_temp[i], "%d°", (int)lroundf(h->temp_c));
+        lv_obj_set_style_text_color(s_hour_temp[i], temperature_color(h->temp_c), 0);
+        lv_obj_clear_flag(s_hour_icon[i], LV_OBJ_FLAG_HIDDEN);
 
         /* Below a coin toss the number says little and the slot is quieter
          * without it. */
@@ -541,13 +775,14 @@ static void render(void)
         /* Rebuilt like the day icons: the icon is a tree of shapes, so the
          * family cannot be changed in place. */
         lv_obj_delete(s_hour_icon[i]);
-        s_hour_icon[i] = weather_icon_create(s_hour_card, weather_code_icon(h->code, h->is_day),
+        s_hour_icon[i] = weather_icon_create(s_hour_view, weather_code_icon(h->code, h->is_day),
                                              HOURLY_ICON, false);
         lv_obj_set_pos(s_hour_icon[i],
-                       HOURLY_X + (i % HOURLY_COLS) * HOURLY_COL_W +
+                       (i % HOURLY_COLS) * HOURLY_COL_W +
                            (HOURLY_COL_W - HOURLY_ICON) / 2,
-                       HOURLY_Y0 + (i / HOURLY_COLS) * HOURLY_ROW_H + CUR_V(16));
+                       (i / HOURLY_COLS) * HOURLY_ROW_H + CUR_V(16));
     }
+    update_chart();
 
     for (int i = 0; i < WEATHER_MAX_DAYS; i++) {
         if (i >= s_data.day_count) {
@@ -569,31 +804,26 @@ static void render(void)
         const char *holiday = holidays_name(day->date);
         int dow = i18n_weekday_index(day->date);
         lv_color_t name_col = UI_COL_TEXT;
-        bool show_bar = false;
-        lv_color_t bar_col = UI_COL_DAYOFF;
+        lv_color_t bar_col = condition_color(weather_code_icon(day->code, true));
 
         if (holiday) {
             name_col = UI_COL_DAYOFF;
             bar_col = UI_COL_DAYOFF;
-            show_bar = true;
         } else if (dow == 0) { /* Sunday */
             name_col = UI_COL_DAYOFF;
             bar_col = UI_COL_DAYOFF;
-            show_bar = true;
         } else if (dow == 6) { /* Saturday */
             name_col = UI_COL_WARM;
             bar_col = UI_COL_WARM;
-            show_bar = true;
         }
 
+        const lv_color_t day_color = condition_color(weather_code_icon(day->code, true));
+        lv_obj_set_style_bg_color(s_day_card[i], day_color, 0);
+        lv_obj_set_style_bg_opa(s_day_card[i], LV_OPA_30, 0);
         lv_obj_set_style_text_color(s_day_name[i], name_col, 0);
         lv_label_set_text(s_day_holiday[i], holiday ? holiday : "");
-        if (show_bar) {
-            lv_obj_set_style_bg_color(s_day_bar[i], bar_col, 0);
-            lv_obj_clear_flag(s_day_bar[i], LV_OBJ_FLAG_HIDDEN);
-        } else {
-            lv_obj_add_flag(s_day_bar[i], LV_OBJ_FLAG_HIDDEN);
-        }
+        lv_obj_set_style_bg_color(s_day_bar[i], bar_col, 0);
+        lv_obj_clear_flag(s_day_bar[i], LV_OBJ_FLAG_HIDDEN);
 
         lv_obj_delete(s_day_icon[i]);
         /* Daily codes carry no day/night sense — always the daytime variant. */
@@ -602,6 +832,7 @@ static void render(void)
         lv_obj_set_pos(s_day_icon[i], (CARD_W - DAY_ICON) / 2, DAY_ICON_Y);
 
         lv_label_set_text_fmt(s_day_max[i], "%d°", (int)lroundf(day->tmax_c));
+        lv_obj_set_style_text_color(s_day_max[i], temperature_color(day->tmax_c), 0);
         lv_label_set_text_fmt(s_day_min[i], "%d°", (int)lroundf(day->tmin_c));
 
         if (day->precip_prob_pct > 0) {
@@ -635,6 +866,8 @@ void ui_weather_retranslate(void)
     if (!s_scr) {
         return;
     }
+    lv_label_set_text(s_chart_temp_label, T(STR_CHART_TEMP));
+    lv_label_set_text(s_chart_precip_label, T(STR_CHART_PRECIP));
     render();
     ui_weather_set_link(wifi_mgr_get_state(), wifi_mgr_rssi());
 }

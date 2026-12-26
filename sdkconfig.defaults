@@ -78,6 +78,7 @@ CONFIG_LV_COLOR_DEPTH_16=y
 CONFIG_LV_USE_CLIB_MALLOC=y
 CONFIG_LV_USE_CLIB_STRING=y
 CONFIG_LV_USE_CLIB_SPRINTF=y
+CONFIG_LV_USE_CHART=y
 # The UI draws with its own faces from main/ui/fonts (Montserrat rebuilt with
 # Cyrillic and Latin-1 — see tools/gen_fonts.sh), so the stock ASCII-only ones
 # are dead weight. Keep 14 alone: LVGL needs a built-in for LV_FONT_DEFAULT.
