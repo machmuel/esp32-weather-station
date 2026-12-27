@@ -40,6 +40,7 @@ typedef enum {
     UI_CMD_SEARCH_PLACE,   /* query in .text */
     UI_CMD_SET_LOCATION,   /* geolocate.h place in .place, already chosen */
     UI_CMD_LOCATION_AUTO,  /* back to detecting from the connection */
+    UI_CMD_BTC_RANGE,      /* fetch chart data for range in .btc_range */
 } ui_cmd_type_t;
 
 typedef struct {
@@ -48,6 +49,7 @@ typedef struct {
     char pass[WIFI_MGR_PASS_MAX + 1];
     char text[64];       /* search query */
     geo_location_t place; /* chosen search result */
+    bitcoin_range_t btc_range;
 } ui_cmd_t;
 
 /** @brief Implemented by main.c; must be safe to call from the LVGL task. */
@@ -65,6 +67,7 @@ void ui_show_wifi(void);
 /** @brief Show the weather screen. */
 void ui_show_weather(void);
 void ui_btc_update(const bitcoin_data_t *data);
+void ui_btc_restore_range(void);
 bool ui_btc_has_data(void);
 void ui_btc_set_busy(bool busy);
 void ui_btc_set_link(wifi_mgr_state_t state, int8_t rssi);

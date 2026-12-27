@@ -43,11 +43,11 @@ typedef enum {
     X(STR_LOC_FAILED_MSG,  "Could not determine location. Retrying shortly.",                      \
                            "Не удалось определить место. Повторим попытку.",                       \
                            "Standort konnte nicht ermittelt werden. Neuer Versuch folgt.")         \
-    X(STR_WX_FAILED,       "Weather unavailable", "Погода недоступна",                             \
-                           "Wetter nicht verfügbar")                                               \
-    X(STR_WX_FAILED_MSG,   "Could not reach the weather service. Retrying...",                     \
-                           "Нет связи с сервисом погоды. Повторим попытку...",                     \
-                           "Wetterdienst nicht erreichbar. Neuer Versuch...")                      \
+    X(STR_BTC_FAILED,      "Bitcoin data unavailable", "Данные Bitcoin недоступны",                \
+                           "Bitcoin-Daten nicht verfügbar")                                        \
+    X(STR_BTC_FAILED_MSG,  "Could not reach the Bitcoin market-data service. Retrying...",         \
+                           "Нет связи с сервисом котировок Bitcoin. Повторим попытку...",           \
+                           "Bitcoin-Kursdaten nicht erreichbar. Neuer Versuch...")                 \
     /* ---- network picker ---- */                                                                 \
     X(STR_CHOOSE_NETWORK,  "Choose a Wi-Fi network", "Выберите сеть Wi-Fi",                        \
                            "WLAN-Netzwerk wählen")                                                 \

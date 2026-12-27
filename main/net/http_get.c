@@ -9,8 +9,8 @@
 
 static const char *TAG = "http";
 
-/* Both APIs return a few KB; anything larger means something went wrong. */
-#define HTTP_MAX_BODY (64 * 1024)
+/* The all-time Bitcoin chart can contain several thousand daily observations. */
+#define HTTP_MAX_BODY (512 * 1024)
 
 typedef struct {
     char *buf;

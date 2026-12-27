@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <stdint.h>
 #include <string.h>
 #include <time.h>
 
@@ -44,29 +45,32 @@ static lv_color_t muted_color(void)
     return lv_color_hex(0x6F7A91);
 }
 
-static void format_eur(long long value, char *buf, size_t size)
+static void format_usd(long long value, char *buf, size_t size)
 {
     char raw[32];
     snprintf(raw, sizeof(raw), "%lld", value);
     size_t in_len = strlen(raw);
-    size_t out_len = 0;
+    size_t commas = in_len > 3 ? (in_len - 1) / 3 : 0;
+    if (size < in_len + commas + 2) {
+        if (size > 0) {
+            buf[0] = '\0';
+        }
+        return;
+    }
+    size_t out_len = 1;
+    buf[0] = '$';
     for (size_t i = 0; i < in_len; i++) {
         if (i > 0 && (in_len - i) % 3 == 0) {
-            buf[out_len++] = '.';
+            buf[out_len++] = ',';
         }
         buf[out_len++] = raw[i];
     }
     buf[out_len] = '\0';
-    if (out_len + 3 < size) {
-        snprintf(buf + out_len, size - out_len, " €");
-    }
 }
 
-static void format_eur_simple(double value, char *buf, size_t size)
+static void format_usd_simple(double value, char *buf, size_t size)
 {
-    char temp[32];
-    snprintf(temp, sizeof(temp), "%.0f", value);
-    format_eur((long long)value, buf, size);
+    format_usd((long long)value, buf, size);
 }
 
 static void format_change(double value, char *buf, size_t size)
@@ -90,17 +94,28 @@ static void clock_update(lv_timer_t *timer)
     lv_label_set_text(s_clock, buf);
 }
 
-static void range_clicked(lv_event_t *e)
+static void paint_range(bitcoin_range_t range)
 {
-    lv_obj_t *selected = lv_event_get_target(e);
     for (size_t i = 0; i < 6; i++) {
-        bool active = s_range[i] == selected;
+        bool active = i == (size_t)range;
         lv_obj_set_style_bg_opa(s_range[i], active ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
         lv_obj_set_style_bg_color(s_range[i], btc_color(), 0);
         lv_obj_set_style_border_width(s_range[i], active ? SX(1) : 0, 0);
         lv_obj_set_style_border_color(s_range[i], btc_color(), 0);
         lv_obj_set_style_text_color(s_range_label[i], active ? lv_color_hex(0xFFFFFF) : muted_color(), 0);
     }
+}
+
+static void range_clicked(lv_event_t *e)
+{
+    lv_obj_t *selected = lv_event_get_target(e);
+    bitcoin_range_t range = (bitcoin_range_t)(uintptr_t)lv_obj_get_user_data(selected);
+    paint_range(range);
+    const ui_cmd_t cmd = {
+        .type = UI_CMD_BTC_RANGE,
+        .btc_range = range,
+    };
+    ui_post_cmd(&cmd);
 }
 
 static void settings_clicked(lv_event_t *e)
@@ -122,6 +137,7 @@ static void add_range_button(lv_obj_t *parent, int i)
     lv_obj_set_style_border_width(s_range[i], 0, 0);
     lv_obj_clear_flag(s_range[i], LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(s_range[i], range_clicked, LV_EVENT_CLICKED, NULL);
+    lv_obj_set_user_data(s_range[i], (void *)(uintptr_t)i);
 
     s_range_label[i] = lv_label_create(s_range[i]);
     lv_obj_center(s_range_label[i]);
@@ -164,6 +180,15 @@ static void redraw_chart(void)
     if (count > BITCOIN_HISTORY_MAX) {
         count = BITCOIN_HISTORY_MAX;
     }
+    if (count == 1) {
+        s_points[0].x = SX(0);
+        s_points[0].y = SY(150);
+        s_points[1].x = SX(479);
+        s_points[1].y = SY(150);
+        lv_line_set_points(s_chart, s_points, 2);
+        lv_line_set_points(s_chart_glow, s_points, 2);
+        return;
+    }
 
     double min = values[0];
     double max = values[0];
@@ -193,19 +218,6 @@ lv_obj_t *ui_btc_create(void)
     lv_obj_set_style_bg_color(s_scr, lv_color_hex(0x0A0B0F), 0);
     lv_obj_clear_flag(s_scr, LV_OBJ_FLAG_SCROLLABLE);
 
-    lv_obj_t *brand_mark = lv_obj_create(s_scr);
-    lv_obj_remove_style_all(brand_mark);
-    lv_obj_set_pos(brand_mark, SX(12), SY(9));
-    lv_obj_set_size(brand_mark, SX(12), SY(29));
-    lv_obj_set_style_bg_color(brand_mark, lv_color_hex(0xF04A22), 0);
-    lv_obj_set_style_bg_opa(brand_mark, LV_OPA_COVER, 0);
-
-    lv_obj_t *brand = lv_label_create(s_scr);
-    lv_obj_set_pos(brand, SX(17), SY(11));
-    lv_obj_set_style_text_font(brand, &lv_font_ui_20, 0);
-    lv_obj_set_style_text_color(brand, lv_color_hex(0xC0C5CF), 0);
-    lv_label_set_text(brand, "erdClock");
-
     s_clock = lv_label_create(s_scr);
     lv_obj_set_pos(s_clock, SX(381), SY(12));
     lv_obj_set_style_text_font(s_clock, &lv_font_ui_16, 0);
@@ -229,12 +241,6 @@ lv_obj_t *ui_btc_create(void)
     lv_obj_set_style_radius(gear_dot, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_bg_color(gear_dot, lv_color_hex(0x2A3040), 0);
     lv_obj_set_style_bg_opa(gear_dot, LV_OPA_COVER, 0);
-
-    lv_obj_t *title = lv_label_create(s_scr);
-    lv_obj_set_pos(title, SX(197), SY(32));
-    lv_obj_set_style_text_font(title, &lv_font_ui_12, 0);
-    lv_obj_set_style_text_color(title, muted_color(), 0);
-    lv_label_set_text(title, "BITCOIN PREIS");
 
     s_price = lv_label_create(s_scr);
     lv_obj_set_pos(s_price, SX(55), SY(50));
@@ -280,10 +286,12 @@ lv_obj_t *ui_btc_create(void)
     lv_obj_set_style_text_color(s_range_label[5], lv_color_hex(0xFFFFFF), 0);
 
     memset(&s_data, 0, sizeof(s_data));
-    s_data.price_eur = 69313;
+    s_data.price_usd = 69313;
     s_data.change_24h = 2.49;
     s_data.low_24h = 69000;
     s_data.high_24h = 107425;
+    s_data.range = BITCOIN_RANGE_MAX;
+    paint_range(s_data.range);
     s_has_data = true;
     ui_btc_update(&s_data);
 
@@ -302,14 +310,15 @@ void ui_btc_update(const bitcoin_data_t *data)
     if (!data) return;
     s_data = *data;
     s_has_data = true;
+    paint_range(data->range);
 
     char price[32];
-    format_eur_simple(data->price_eur, price, sizeof(price));
+    format_usd_simple(data->price_usd, price, sizeof(price));
     lv_label_set_text(s_price, price);
 
     char low[64];
     char low_value[32];
-    format_eur_simple(data->low_24h, low_value, sizeof(low_value));
+    format_usd_simple(data->low_24h, low_value, sizeof(low_value));
     snprintf(low, sizeof(low), "Tief %s", low_value);
     lv_label_set_text(s_low, low);
 
@@ -319,16 +328,21 @@ void ui_btc_update(const bitcoin_data_t *data)
 
     char high[64];
     char high_value[32];
-    format_eur_simple(data->high_24h, high_value, sizeof(high_value));
+    format_usd_simple(data->high_24h, high_value, sizeof(high_value));
     snprintf(high, sizeof(high), "Hoch %s", high_value);
     lv_label_set_text(s_high, high);
 
-    if (data->price_eur > 0) {
+    if (data->price_usd > 0) {
         char sats[32];
-        snprintf(sats, sizeof(sats), "%.0f sats/€", 100000000.0 / data->price_eur);
+        snprintf(sats, sizeof(sats), "%.0f sats/$", 100000000.0 / data->price_usd);
         lv_label_set_text(s_sats, sats);
     }
     redraw_chart();
+}
+
+void ui_btc_restore_range(void)
+{
+    paint_range(s_data.range);
 }
 
 bool ui_btc_has_data(void)

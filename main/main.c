@@ -5,7 +5,7 @@
  *   - LVGL runs on its own task inside esp_lvgl_port. It must never block, so
  *     button callbacks only enqueue a ui_cmd_t.
  *   - This file's app task owns everything slow: Wi-Fi scans, geolocation and
- *     the Open-Meteo fetch. It touches LVGL only under bsp_display_lock().
+ *     Bitcoin market-data requests. It touches LVGL only under bsp_display_lock().
  */
 #include <stdlib.h>
 #include <string.h>
@@ -28,8 +28,8 @@
 
 static const char *TAG = "app";
 
-#define REFRESH_INTERVAL_MS (15 * 60 * 1000) /* Open-Meteo updates ~every 15 min */
-#define RETRY_INTERVAL_MS   (2 * 60 * 1000)
+#define REFRESH_INTERVAL_MS (15 * 1000)
+#define RETRY_INTERVAL_MS   REFRESH_INTERVAL_MS
 #define EVENT_QUEUE_LEN     8
 
 typedef enum {
@@ -46,7 +46,8 @@ typedef struct {
 } app_evt_t;
 
 static QueueHandle_t s_queue;
-static bitcoin_data_t s_bitcoin;
+static bitcoin_data_t s_bitcoin = {.range = BITCOIN_RANGE_MAX};
+static bitcoin_range_t s_bitcoin_range = BITCOIN_RANGE_MAX;
 static geo_location_t s_location;
 static bool s_have_location;
 static int64_t s_next_refresh_ms;
@@ -113,9 +114,7 @@ static void report_failure(const char *title, const char *detail)
 /**
  * @brief Start SNTP the first time we get a link.
  *
- * The system clock stays on UTC. The header clock adds the UTC offset that
- * Open-Meteo reports for the location, which already accounts for the current
- * DST state — that avoids shipping a timezone database for one label.
+ * The display clock uses the system's local time after SNTP has synchronized it.
  */
 static void start_sntp_once(void)
 {
@@ -162,6 +161,10 @@ static void do_refresh(void)
     if (wifi_mgr_get_state() != WIFI_MGR_CONNECTED) {
         ESP_LOGW(TAG, "refresh skipped, not connected");
         s_next_refresh_ms = now_ms() + RETRY_INTERVAL_MS;
+        if (bsp_display_lock(0)) {
+            ui_btc_restore_range();
+            bsp_display_unlock();
+        }
         return;
     }
 
@@ -170,13 +173,17 @@ static void do_refresh(void)
         bsp_display_unlock();
     }
 
-    esp_err_t err = bitcoin_fetch(&s_bitcoin);
+    esp_err_t err = bitcoin_fetch(&s_bitcoin, s_bitcoin_range);
 
     if (bsp_display_lock(0)) {
         if (err == ESP_OK) {
             ui_btc_update(&s_bitcoin);
             ui_btc_set_link(wifi_mgr_get_state(), wifi_mgr_rssi());
             ui_show_weather();
+        } else if (s_bitcoin.price_usd > 0) {
+            ui_btc_update(&s_bitcoin);
+        } else {
+            ui_btc_restore_range();
         }
         ui_btc_set_busy(false);
         bsp_display_unlock();
@@ -187,7 +194,7 @@ static void do_refresh(void)
     } else {
         ESP_LOGE(TAG, "Bitcoin fetch failed: %s", esp_err_to_name(err));
         s_next_refresh_ms = now_ms() + RETRY_INTERVAL_MS;
-        report_failure(T(STR_WX_FAILED), T(STR_WX_FAILED_MSG));
+        report_failure(T(STR_BTC_FAILED), T(STR_BTC_FAILED_MSG));
     }
 }
 
@@ -257,6 +264,10 @@ static void handle_ui_cmd(const ui_cmd_t *cmd)
         }
         break;
     case UI_CMD_REFRESH:
+        do_refresh();
+        break;
+    case UI_CMD_BTC_RANGE:
+        s_bitcoin_range = cmd->btc_range;
         do_refresh();
         break;
 

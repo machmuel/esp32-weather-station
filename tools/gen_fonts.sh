@@ -47,12 +47,11 @@ for size in 12 14 16 18 20 24 28; do
         --format lvgl -o "$OUT/lv_font_ui_${size}.c" --force-fast-kern-format
 done
 
-# The 48px face only ever renders the big temperature readout, so it carries
-# just digits, sign, separators and the degree sign. Full coverage at this size
-# would cost ~60 KB of flash for glyphs nothing draws.
-echo "==> lv_font_ui_48 (numerals only)"
+# The 48px face is used for the large Bitcoin price. Keep the ASCII dollar sign
+# and comma alongside digits and separators; unsupported glyphs render blank.
+echo "==> lv_font_ui_48 (Bitcoin price glyphs)"
 $CONV --no-compress --no-prefilter --bpp 4 --size 48 \
-    --font Montserrat-Medium.ttf -r '0x20,0x2B,0x2D,0x2E,0x30-0x3A,0xB0' \
+    --font Montserrat-Medium.ttf -r '0x20,0x24,0x2B,0x2C,0x2D,0x2E,0x30-0x3A,0xB0' \
     --format lvgl -o "$OUT/lv_font_ui_48.c" --force-fast-kern-format
 
 echo
