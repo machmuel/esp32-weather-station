@@ -10,7 +10,7 @@
 
 static const char *TAG = "http";
 
-/* The all-time Bitcoin chart can contain several thousand daily observations. */
+/* Leave room for large historical market-data responses. */
 #define HTTP_MAX_BODY (512 * 1024)
 
 typedef struct {

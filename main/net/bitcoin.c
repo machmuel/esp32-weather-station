@@ -10,22 +10,128 @@
 
 static const char *TAG = "bitcoin";
 
-static const char *range_days(bitcoin_range_t range)
+/* Ethereum Uniswap v3 WBTC/WETH 0.3% pool. WBTC is the base token. */
+#define BITCOIN_POOL_NETWORK "eth"
+#define BITCOIN_POOL_ADDRESS "0xcbcdf9626bc03e24f779434178a73a0b4bad62ed"
+
+typedef struct {
+    const char *timeframe;
+    unsigned aggregate;
+    unsigned limit;
+} ohlcv_request_t;
+
+static bool ohlcv_request_for_range(bitcoin_range_t range, ohlcv_request_t *request)
 {
     switch (range) {
     case BITCOIN_RANGE_1H:
+        *request = (ohlcv_request_t){.timeframe = "minute", .aggregate = 1, .limit = 60};
+        return true;
     case BITCOIN_RANGE_24H:
-        return "1";
+        *request = (ohlcv_request_t){.timeframe = "hour", .aggregate = 1, .limit = 24};
+        return true;
     case BITCOIN_RANGE_1W:
-        return "7";
+        *request = (ohlcv_request_t){.timeframe = "hour", .aggregate = 4, .limit = 42};
+        return true;
     case BITCOIN_RANGE_1M:
-        return "30";
+        *request = (ohlcv_request_t){.timeframe = "day", .aggregate = 1, .limit = 31};
+        return true;
     case BITCOIN_RANGE_1Y:
-        return "365";
     case BITCOIN_RANGE_MAX:
-        return "max";
+        /* The Demo API returns at most six months per request. */
+        *request = (ohlcv_request_t){.timeframe = "day", .aggregate = 1, .limit = 1000};
+        return true;
     }
-    return NULL;
+    return false;
+}
+
+static cJSON *ohlcv_close(cJSON *candle)
+{
+    if (!cJSON_IsArray(candle) || cJSON_GetArraySize(candle) < 5 ||
+        !cJSON_IsNumber(cJSON_GetArrayItem(candle, 0))) {
+        return NULL;
+    }
+
+    cJSON *close = cJSON_GetArrayItem(candle, 4);
+    return cJSON_IsNumber(close) && close->valuedouble > 0 ? close : NULL;
+}
+
+static esp_err_t fetch_ohlcv(bitcoin_data_t *data,
+                             bitcoin_range_t range,
+                             uint32_t *retry_after_seconds)
+{
+    ohlcv_request_t request;
+    if (!ohlcv_request_for_range(range, &request)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    char url[320];
+    snprintf(url, sizeof(url),
+             "https://api.coingecko.com/api/v3/onchain/networks/%s/pools/%s/ohlcv/%s"
+             "?aggregate=%u&limit=%u&currency=usd&token=base&include_empty_intervals=true",
+             BITCOIN_POOL_NETWORK, BITCOIN_POOL_ADDRESS, request.timeframe,
+             request.aggregate, request.limit);
+
+    char *body = NULL;
+    esp_err_t err = http_get_body_with_header(
+        url, "x-cg-demo-api-key", COINGECKO_API_KEY, &body, NULL, retry_after_seconds);
+    if (err != ESP_OK || !body) {
+        free(body);
+        return err != ESP_OK ? err : ESP_FAIL;
+    }
+
+    cJSON *root = cJSON_Parse(body);
+    cJSON *response_data = root ? cJSON_GetObjectItemCaseSensitive(root, "data") : NULL;
+    cJSON *attributes = response_data
+                            ? cJSON_GetObjectItemCaseSensitive(response_data, "attributes")
+                            : NULL;
+    cJSON *ohlcv = attributes
+                       ? cJSON_GetObjectItemCaseSensitive(attributes, "ohlcv_list")
+                       : NULL;
+    if (!cJSON_IsArray(ohlcv) || cJSON_GetArraySize(ohlcv) == 0) {
+        cJSON_Delete(root);
+        free(body);
+        return ESP_ERR_INVALID_RESPONSE;
+    }
+
+    size_t count = (size_t)cJSON_GetArraySize(ohlcv);
+    size_t valid_count = 0;
+    for (size_t i = 0; i < count; i++) {
+        if (ohlcv_close(cJSON_GetArrayItem(ohlcv, (int)i))) {
+            valid_count++;
+        }
+    }
+    if (valid_count == 0) {
+        cJSON_Delete(root);
+        free(body);
+        return ESP_ERR_INVALID_RESPONSE;
+    }
+
+    size_t keep = valid_count > BITCOIN_HISTORY_MAX ? BITCOIN_HISTORY_MAX : valid_count;
+    size_t valid_index = 0;
+    size_t output_index = 0;
+    for (size_t i = count; i > 0 && output_index < keep; i--) {
+        cJSON *close = ohlcv_close(cJSON_GetArrayItem(ohlcv, (int)(i - 1)));
+        if (!close) {
+            continue;
+        }
+
+        size_t target_index = keep == 1
+                                  ? valid_count - 1
+                                  : output_index * (valid_count - 1) / (keep - 1);
+        if (valid_index == target_index) {
+            data->history[output_index++] = close->valuedouble;
+        }
+        valid_index++;
+    }
+
+    cJSON_Delete(root);
+    free(body);
+    if (output_index == 0) {
+        return ESP_ERR_INVALID_RESPONSE;
+    }
+    data->history_count = output_index;
+    data->range = range;
+    return ESP_OK;
 }
 
 esp_err_t bitcoin_fetch(bitcoin_data_t *data,
@@ -78,64 +184,10 @@ esp_err_t bitcoin_fetch(bitcoin_data_t *data,
     }
     free(body);
 
-    body = NULL;
-    const char *days = range_days(range);
-    char url[192];
-    snprintf(url, sizeof(url),
-             "https://api.coingecko.com/api/v3/coins/bitcoin/market_chart"
-             "?vs_currency=usd&days=%s",
-             days);
-    err = http_get_body_with_header(
-        url,
-        "x-cg-demo-api-key", COINGECKO_API_KEY, &body, NULL, retry_after_seconds);
-    if (err != ESP_OK || !body) {
-        free(body);
-        return err != ESP_OK ? err : ESP_FAIL;
+    err = fetch_ohlcv(data, range, retry_after_seconds);
+    if (err != ESP_OK) {
+        return err;
     }
-    {
-        cJSON *root = cJSON_Parse(body);
-        cJSON *prices = root ? cJSON_GetObjectItemCaseSensitive(root, "prices") : NULL;
-        if (!cJSON_IsArray(prices) || cJSON_GetArraySize(prices) == 0) {
-            cJSON_Delete(root);
-            free(body);
-            return ESP_ERR_INVALID_RESPONSE;
-        }
-
-        size_t first = 0;
-        size_t count = cJSON_GetArraySize(prices);
-        if (range == BITCOIN_RANGE_1H) {
-            cJSON *last_point = cJSON_GetArrayItem(prices, (int)(count - 1));
-            cJSON *last_time = last_point && cJSON_IsArray(last_point)
-                                   ? cJSON_GetArrayItem(last_point, 0) : NULL;
-            if (cJSON_IsNumber(last_time)) {
-                double cutoff = last_time->valuedouble - 60.0 * 60.0 * 1000.0;
-                while (first + 1 < count) {
-                    cJSON *point = cJSON_GetArrayItem(prices, (int)first);
-                    cJSON *timestamp = point && cJSON_IsArray(point)
-                                           ? cJSON_GetArrayItem(point, 0) : NULL;
-                    if (!cJSON_IsNumber(timestamp) || timestamp->valuedouble >= cutoff) {
-                        break;
-                    }
-                    first++;
-                }
-            }
-        }
-
-        size_t visible_count = count - first;
-        size_t keep = visible_count > BITCOIN_HISTORY_MAX ? BITCOIN_HISTORY_MAX : visible_count;
-        data->history_count = 0;
-        for (size_t i = 0; i < keep; i++) {
-            size_t source = first + (keep == 1 ? 0 : i * (visible_count - 1) / (keep - 1));
-            cJSON *point = cJSON_GetArrayItem(prices, (int)source);
-            cJSON *value = point && cJSON_IsArray(point) ? cJSON_GetArrayItem(point, 1) : NULL;
-            if (cJSON_IsNumber(value)) {
-                data->history[data->history_count++] = value->valuedouble;
-            }
-        }
-        data->range = range;
-        cJSON_Delete(root);
-    }
-    free(body);
 
     ESP_LOGI(TAG, "BTC/USD %.2f, 24h %.2f%%, range %d",
              data->price_usd, data->change_24h, range);

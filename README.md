@@ -131,7 +131,10 @@ The local `.env` is ignored by Git. The key is sent to CoinGecko in the
 limited Demo key and do not publish firmware containing a key you need to keep
 private. If you create `.env` after the first build, run `idf.py reconfigure`
 before building. Bitcoin refreshes are at least 70 seconds apart; failures use
-exponential backoff and respect numeric `Retry-After` responses.
+exponential backoff and respect numeric `Retry-After` responses. Historical
+chart candles come from CoinGecko's Onchain OHLCV endpoint using the Ethereum
+WBTC/WETH Uniswap v3 pool. Demo API access is limited to the latest six months,
+so the 1Y and MAX selections show the history available under that plan.
 
 ## First run
 
