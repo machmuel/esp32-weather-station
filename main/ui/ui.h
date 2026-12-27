@@ -68,6 +68,7 @@ void ui_show_wifi(void);
 void ui_show_weather(void);
 void ui_btc_update(const bitcoin_data_t *data);
 void ui_btc_restore_range(void);
+void ui_btc_set_pending_range(bitcoin_range_t range, bool pending);
 bool ui_btc_has_data(void);
 void ui_btc_set_busy(bool busy);
 void ui_btc_set_link(wifi_mgr_state_t state, int8_t rssi);

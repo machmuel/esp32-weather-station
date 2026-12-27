@@ -10,6 +10,7 @@
 #include <inttypes.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "bsp/board.h"
 #include "bsp/lcd_console.h"
@@ -48,8 +49,8 @@ typedef struct {
 } app_evt_t;
 
 static QueueHandle_t s_queue;
-static bitcoin_data_t s_bitcoin = {.range = BITCOIN_RANGE_MAX};
-static bitcoin_range_t s_bitcoin_range = BITCOIN_RANGE_MAX;
+static bitcoin_data_t s_bitcoin = {.range = BITCOIN_RANGE_24H};
+static bitcoin_range_t s_bitcoin_range = BITCOIN_RANGE_24H;
 #define BITCOIN_RANGE_COUNT ((size_t)BITCOIN_RANGE_MAX + 1)
 static bitcoin_data_t s_bitcoin_cache[BITCOIN_RANGE_COUNT];
 static bool s_bitcoin_cache_valid[BITCOIN_RANGE_COUNT];
@@ -62,6 +63,15 @@ static bool s_refresh_attempted;
 static int64_t now_ms(void)
 {
     return esp_timer_get_time() / 1000;
+}
+
+static void configure_timezone(void)
+{
+    /* ESP-IDF keeps SNTP in UTC; use Central European time, including DST. */
+    if (setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 1) != 0) {
+        ESP_LOGW(TAG, "could not set Central European timezone");
+    }
+    tzset();
 }
 
 static bool bitcoin_range_valid(bitcoin_range_t range)
@@ -99,6 +109,7 @@ static bool show_cached_bitcoin_range(bitcoin_range_t range)
     s_bitcoin = cached;
 
     if (bsp_display_lock(0)) {
+        ui_btc_set_pending_range(range, false);
         ui_btc_update(&s_bitcoin);
         bsp_display_unlock();
     }
@@ -346,7 +357,7 @@ static void handle_ui_cmd(const ui_cmd_t *cmd)
         }
         s_bitcoin_range = cmd->btc_range;
         if (!show_cached_bitcoin_range(s_bitcoin_range) && bsp_display_lock(0)) {
-            ui_btc_restore_range();
+            ui_btc_set_pending_range(s_bitcoin_range, true);
             bsp_display_unlock();
         }
         do_refresh();
@@ -430,6 +441,8 @@ static void app_task(void *arg)
 
 void app_main(void)
 {
+    configure_timezone();
+
     /*
      * NVS first, and before bsp_board_init(): the panel timings are stored
      * there, and nvs_open() fails outright if the partition has not been
