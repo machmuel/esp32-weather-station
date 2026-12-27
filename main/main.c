@@ -50,6 +50,9 @@ typedef struct {
 static QueueHandle_t s_queue;
 static bitcoin_data_t s_bitcoin = {.range = BITCOIN_RANGE_MAX};
 static bitcoin_range_t s_bitcoin_range = BITCOIN_RANGE_MAX;
+#define BITCOIN_RANGE_COUNT ((size_t)BITCOIN_RANGE_MAX + 1)
+static bitcoin_data_t s_bitcoin_cache[BITCOIN_RANGE_COUNT];
+static bool s_bitcoin_cache_valid[BITCOIN_RANGE_COUNT];
 static geo_location_t s_location;
 static bool s_have_location;
 static int64_t s_next_refresh_ms;
@@ -59,6 +62,47 @@ static bool s_refresh_attempted;
 static int64_t now_ms(void)
 {
     return esp_timer_get_time() / 1000;
+}
+
+static bool bitcoin_range_valid(bitcoin_range_t range)
+{
+    return range >= BITCOIN_RANGE_1H && range <= BITCOIN_RANGE_MAX;
+}
+
+static void cache_bitcoin_data(const bitcoin_data_t *data)
+{
+    if (!data || !bitcoin_range_valid(data->range) || data->history_count == 0) {
+        return;
+    }
+
+    size_t index = (size_t)data->range;
+    s_bitcoin_cache[index] = *data;
+    s_bitcoin_cache_valid[index] = true;
+}
+
+static bool show_cached_bitcoin_range(bitcoin_range_t range)
+{
+    if (!bitcoin_range_valid(range)) {
+        return false;
+    }
+
+    size_t index = (size_t)range;
+    if (!s_bitcoin_cache_valid[index]) {
+        return false;
+    }
+
+    bitcoin_data_t cached = s_bitcoin_cache[index];
+    cached.price_usd = s_bitcoin.price_usd;
+    cached.change_24h = s_bitcoin.change_24h;
+    cached.high_24h = s_bitcoin.high_24h;
+    cached.low_24h = s_bitcoin.low_24h;
+    s_bitcoin = cached;
+
+    if (bsp_display_lock(0)) {
+        ui_btc_update(&s_bitcoin);
+        bsp_display_unlock();
+    }
+    return true;
 }
 
 /* ---- Called from the LVGL task ------------------------------------------ */
@@ -186,7 +230,12 @@ static void do_refresh(void)
 
     s_refresh_attempted = true;
     uint32_t retry_after_seconds = 0;
-    esp_err_t err = bitcoin_fetch(&s_bitcoin, s_bitcoin_range, &retry_after_seconds);
+    bitcoin_data_t updated = s_bitcoin;
+    esp_err_t err = bitcoin_fetch(&updated, s_bitcoin_range, &retry_after_seconds);
+    if (err == ESP_OK) {
+        s_bitcoin = updated;
+        cache_bitcoin_data(&s_bitcoin);
+    }
 
     if (bsp_display_lock(0)) {
         if (err == ESP_OK) {
@@ -292,7 +341,14 @@ static void handle_ui_cmd(const ui_cmd_t *cmd)
         do_refresh();
         break;
     case UI_CMD_BTC_RANGE:
+        if (!bitcoin_range_valid(cmd->btc_range)) {
+            break;
+        }
         s_bitcoin_range = cmd->btc_range;
+        if (!show_cached_bitcoin_range(s_bitcoin_range) && bsp_display_lock(0)) {
+            ui_btc_restore_range();
+            bsp_display_unlock();
+        }
         do_refresh();
         break;
 

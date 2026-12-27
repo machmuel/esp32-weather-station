@@ -134,7 +134,9 @@ before building. Bitcoin refreshes are at least 70 seconds apart; failures use
 exponential backoff and respect numeric `Retry-After` responses. Historical
 chart candles come from CoinGecko's Onchain OHLCV endpoint using the Ethereum
 WBTC/WETH Uniswap v3 pool. Demo API access is limited to the latest six months,
-so the 1Y and MAX selections show the history available under that plan.
+so the 1Y and MAX selections show the history available under that plan. Each
+timeframe is cached in RAM; previously loaded charts appear immediately when
+switching ranges and refresh when the API cooldown allows.
 
 ## First run
 
