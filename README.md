@@ -118,6 +118,21 @@ idf.py -p COM14 flash monitor
 Managed components (`lvgl/lvgl` 9.2, `espressif/esp_lvgl_port`,
 `espressif/esp_lcd_touch_gt911`) are fetched automatically on the first build.
 
+## Bitcoin market data
+
+Set `COINGECKO_API_KEY` in a root-level `.env` file before building:
+
+```dotenv
+COINGECKO_API_KEY=your_demo_api_key
+```
+
+The local `.env` is ignored by Git. The key is sent to CoinGecko in the
+`x-cg-demo-api-key` request header; it is still embedded in firmware, so use a
+limited Demo key and do not publish firmware containing a key you need to keep
+private. If you create `.env` after the first build, run `idf.py reconfigure`
+before building. Bitcoin refreshes are at least 70 seconds apart; failures use
+exponential backoff and respect numeric `Retry-After` responses.
+
 ## First run
 
 1. The panel comes up on the network picker and scans.

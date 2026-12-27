@@ -7,6 +7,7 @@
  *   - This file's app task owns everything slow: Wi-Fi scans, geolocation and
  *     Bitcoin market-data requests. It touches LVGL only under bsp_display_lock().
  */
+#include <inttypes.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -28,8 +29,9 @@
 
 static const char *TAG = "app";
 
-#define REFRESH_INTERVAL_MS (15 * 1000)
+#define REFRESH_INTERVAL_MS (70 * 1000)
 #define RETRY_INTERVAL_MS   REFRESH_INTERVAL_MS
+#define MAX_RETRY_INTERVAL_MS (30 * 60 * 1000)
 #define EVENT_QUEUE_LEN     8
 
 typedef enum {
@@ -51,6 +53,8 @@ static bitcoin_range_t s_bitcoin_range = BITCOIN_RANGE_MAX;
 static geo_location_t s_location;
 static bool s_have_location;
 static int64_t s_next_refresh_ms;
+static int64_t s_retry_interval_ms = RETRY_INTERVAL_MS;
+static bool s_refresh_attempted;
 
 static int64_t now_ms(void)
 {
@@ -158,9 +162,16 @@ static void do_scan(void)
 
 static void do_refresh(void)
 {
+    int64_t now = now_ms();
+    if (s_refresh_attempted && now < s_next_refresh_ms) {
+        ESP_LOGD(TAG, "refresh deferred for %" PRId64 " ms",
+                 s_next_refresh_ms - now);
+        return;
+    }
+
     if (wifi_mgr_get_state() != WIFI_MGR_CONNECTED) {
         ESP_LOGW(TAG, "refresh skipped, not connected");
-        s_next_refresh_ms = now_ms() + RETRY_INTERVAL_MS;
+        s_next_refresh_ms = now_ms() + REFRESH_INTERVAL_MS;
         if (bsp_display_lock(0)) {
             ui_btc_restore_range();
             bsp_display_unlock();
@@ -173,7 +184,9 @@ static void do_refresh(void)
         bsp_display_unlock();
     }
 
-    esp_err_t err = bitcoin_fetch(&s_bitcoin, s_bitcoin_range);
+    s_refresh_attempted = true;
+    uint32_t retry_after_seconds = 0;
+    esp_err_t err = bitcoin_fetch(&s_bitcoin, s_bitcoin_range, &retry_after_seconds);
 
     if (bsp_display_lock(0)) {
         if (err == ESP_OK) {
@@ -190,10 +203,22 @@ static void do_refresh(void)
     }
 
     if (err == ESP_OK) {
+        s_retry_interval_ms = RETRY_INTERVAL_MS;
         s_next_refresh_ms = now_ms() + REFRESH_INTERVAL_MS;
     } else {
         ESP_LOGE(TAG, "Bitcoin fetch failed: %s", esp_err_to_name(err));
-        s_next_refresh_ms = now_ms() + RETRY_INTERVAL_MS;
+        int64_t retry_ms = s_retry_interval_ms;
+        int64_t server_retry_ms = (int64_t)retry_after_seconds * 1000;
+        if (server_retry_ms > retry_ms) {
+            retry_ms = server_retry_ms;
+        }
+        s_next_refresh_ms = now_ms() + retry_ms;
+        if (s_retry_interval_ms < MAX_RETRY_INTERVAL_MS) {
+            s_retry_interval_ms *= 2;
+            if (s_retry_interval_ms > MAX_RETRY_INTERVAL_MS) {
+                s_retry_interval_ms = MAX_RETRY_INTERVAL_MS;
+            }
+        }
         report_failure(T(STR_BTC_FAILED), T(STR_BTC_FAILED_MSG));
     }
 }

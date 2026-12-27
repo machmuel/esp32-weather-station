@@ -5,6 +5,7 @@
 
 #include "cJSON.h"
 #include "esp_log.h"
+#include "coingecko_config.h"
 #include "net/http_get.h"
 
 static const char *TAG = "bitcoin";
@@ -27,17 +28,26 @@ static const char *range_days(bitcoin_range_t range)
     return NULL;
 }
 
-esp_err_t bitcoin_fetch(bitcoin_data_t *data, bitcoin_range_t range)
+esp_err_t bitcoin_fetch(bitcoin_data_t *data,
+                        bitcoin_range_t range,
+                        uint32_t *retry_after_seconds)
 {
     if (!data || range < BITCOIN_RANGE_1H || range > BITCOIN_RANGE_MAX) {
         return ESP_ERR_INVALID_ARG;
     }
+    if (retry_after_seconds) {
+        *retry_after_seconds = 0;
+    }
+    if (COINGECKO_API_KEY[0] == '\0') {
+        ESP_LOGE(TAG, "CoinGecko API key missing; set COINGECKO_API_KEY in .env");
+        return ESP_ERR_INVALID_STATE;
+    }
 
     char *body = NULL;
-    esp_err_t err = http_get_body(
+    esp_err_t err = http_get_body_with_header(
         "https://api.coingecko.com/api/v3/coins/markets"
         "?vs_currency=usd&ids=bitcoin&price_change_percentage=24h",
-        &body, NULL);
+        "x-cg-demo-api-key", COINGECKO_API_KEY, &body, NULL, retry_after_seconds);
     if (err != ESP_OK || !body) {
         free(body);
         return err != ESP_OK ? err : ESP_FAIL;
@@ -75,9 +85,9 @@ esp_err_t bitcoin_fetch(bitcoin_data_t *data, bitcoin_range_t range)
              "https://api.coingecko.com/api/v3/coins/bitcoin/market_chart"
              "?vs_currency=usd&days=%s",
              days);
-    err = http_get_body(
+    err = http_get_body_with_header(
         url,
-        &body, NULL);
+        "x-cg-demo-api-key", COINGECKO_API_KEY, &body, NULL, retry_after_seconds);
     if (err != ESP_OK || !body) {
         free(body);
         return err != ESP_OK ? err : ESP_FAIL;

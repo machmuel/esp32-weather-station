@@ -9,6 +9,8 @@
 # happened to be on one machine and mask later changes to the defaults.
 /sdkconfig
 /sdkconfig.old
+/.env
+/port/linux/build/
 
 # Editors / tooling
 .env

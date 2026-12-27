@@ -55,7 +55,7 @@ int main(int argc, char **argv)
          * LVGL says when it next has work. Sleeping until then rather than
          * spinning is what keeps this at a few percent of one core on a Pi Zero
          * W, which has exactly one core and no headroom to waste on a display
-         * that changes every fifteen minutes.
+         * that changes every 70 seconds.
          */
         if (next_ms == LV_NO_TIMER_READY || next_ms > 100) {
             next_ms = 100;
