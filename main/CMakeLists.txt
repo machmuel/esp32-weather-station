@@ -25,6 +25,7 @@ idf_component_register(
         "ui/fonts/lv_font_ui_48.c"
     INCLUDE_DIRS
         "."
+        "${CMAKE_BINARY_DIR}/generated"
     REQUIRES
         esp_lcd
         esp_driver_i2c

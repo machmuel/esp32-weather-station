@@ -2,6 +2,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #include "esp_err.h"
 
@@ -30,7 +31,9 @@ typedef struct {
     bitcoin_range_t range;
 } bitcoin_data_t;
 
-esp_err_t bitcoin_fetch(bitcoin_data_t *data, bitcoin_range_t range);
+esp_err_t bitcoin_fetch(bitcoin_data_t *data,
+                        bitcoin_range_t range,
+                        uint32_t *retry_after_seconds);
 
 #ifdef __cplusplus
 }

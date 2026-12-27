@@ -20,6 +20,8 @@ set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 
 set(PROJECT_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../..)
+include(${PROJECT_ROOT}/cmake/coingecko_key.cmake)
+configure_coingecko_key(${PROJECT_ROOT} "${CMAKE_BINARY_DIR}/generated")
 
 # ---- display backend --------------------------------------------------------
 #
@@ -135,6 +137,7 @@ target_include_directories(esp32-weather PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/compat   # esp_err.h, esp_log.h, nvs.h, freertos/
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${PROJECT_ROOT}/main
+    ${CMAKE_BINARY_DIR}/generated
 )
 
 target_compile_definitions(esp32-weather PRIVATE

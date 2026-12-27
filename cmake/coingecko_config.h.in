@@ -1,0 +1,3 @@
+#pragma once
+
+#define COINGECKO_API_KEY "@api_key@"
