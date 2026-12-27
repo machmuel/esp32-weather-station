@@ -9,7 +9,7 @@ static const char *TAG = "ui";
 
 static lv_obj_t *s_scr_status;
 static lv_obj_t *s_scr_wifi;
-static lv_obj_t *s_scr_weather;
+static lv_obj_t *s_scr_btc;
 static lv_obj_t *s_scr_settings;
 static lv_obj_t *s_scr_location;
 
@@ -69,7 +69,7 @@ void ui_init(void)
 {
     s_scr_status = create_status_screen();
     s_scr_wifi = ui_wifi_create();
-    s_scr_weather = ui_weather_create();
+    s_scr_btc = ui_btc_create();
     s_scr_settings = ui_settings_create();
     s_scr_location = ui_location_create();
 
@@ -108,7 +108,7 @@ void ui_show_settings(void)
 void ui_retranslate(void)
 {
     ui_wifi_retranslate();
-    ui_weather_retranslate();
+    ui_btc_retranslate();
     ui_settings_retranslate();
     ui_location_retranslate();
 }
@@ -131,7 +131,7 @@ void ui_show_wifi(void)
         return;
     }
     /* Only offer Back once there is a weather screen worth returning to. */
-    ui_wifi_show_back(ui_weather_has_data());
+    ui_wifi_show_back(ui_btc_has_data());
     if (lv_screen_active() != s_scr_wifi) {
         lv_screen_load(s_scr_wifi);
     }
@@ -139,8 +139,8 @@ void ui_show_wifi(void)
 
 void ui_show_weather(void)
 {
-    if (s_scr_weather && lv_screen_active() != s_scr_weather) {
-        lv_screen_load(s_scr_weather);
+    if (s_scr_btc && lv_screen_active() != s_scr_btc) {
+        lv_screen_load(s_scr_btc);
     }
 }
 

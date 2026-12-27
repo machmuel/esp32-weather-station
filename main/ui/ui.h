@@ -4,7 +4,7 @@
 
 #include "lvgl.h"
 #include "net/geolocate.h"
-#include "net/weather.h"
+#include "net/bitcoin.h"
 #include "net/wifi_manager.h"
 
 #ifdef __cplusplus
@@ -64,6 +64,10 @@ void ui_show_wifi(void);
 
 /** @brief Show the weather screen. */
 void ui_show_weather(void);
+void ui_btc_update(const bitcoin_data_t *data);
+bool ui_btc_has_data(void);
+void ui_btc_set_busy(bool busy);
+void ui_btc_set_link(wifi_mgr_state_t state, int8_t rssi);
 
 /** @brief Show the settings screen (language, network). */
 void ui_show_settings(void);
@@ -89,22 +93,6 @@ void ui_location_refresh(void);
 /** @brief Show progress/failure text on the picker. */
 void ui_wifi_set_status(const char *text, bool error);
 
-/** @brief Push new readings into the weather screen. */
-void ui_weather_update(const geo_location_t *loc, const weather_data_t *data);
-
-/**
- * @brief True once real readings have been shown.
- *
- * Used to decide whether an error is worth taking over the screen for: if there
- * is a last-known forecast up, stale data beats an error page.
- */
-bool ui_weather_has_data(void);
-
-/** @brief Update the link indicator in the weather screen's header. */
-void ui_weather_set_link(wifi_mgr_state_t state, int8_t rssi);
-
-/** @brief Mark the weather screen as refreshing (spins the refresh icon). */
-void ui_weather_set_busy(bool busy);
 
 /**
  * @brief Overlay a panel-alignment pattern on the top layer.

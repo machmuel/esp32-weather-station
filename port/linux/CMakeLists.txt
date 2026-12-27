@@ -99,16 +99,14 @@ target_compile_definitions(lvgl PUBLIC ${LV_BACKEND_DEF})
 # been taught about should be a link error someone reads, not a silent omission.
 set(SHARED_SOURCES
     ${PROJECT_ROOT}/main/main.c
-    ${PROJECT_ROOT}/main/net/weather.c
+    ${PROJECT_ROOT}/main/net/bitcoin.c
     ${PROJECT_ROOT}/main/net/geolocate.c
-    ${PROJECT_ROOT}/main/net/holidays.c
     ${PROJECT_ROOT}/main/ui/ui.c
-    ${PROJECT_ROOT}/main/ui/ui_weather.c
+    ${PROJECT_ROOT}/main/ui/ui_btc.c
     ${PROJECT_ROOT}/main/ui/ui_settings.c
     ${PROJECT_ROOT}/main/ui/ui_location.c
     ${PROJECT_ROOT}/main/ui/ui_wifi.c
     ${PROJECT_ROOT}/main/ui/i18n.c
-    ${PROJECT_ROOT}/main/ui/weather_icon.c
 )
 file(GLOB FONT_SOURCES ${PROJECT_ROOT}/main/ui/fonts/*.c)
 

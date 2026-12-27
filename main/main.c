@@ -20,8 +20,7 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "net/geolocate.h"
-#include "net/holidays.h"
-#include "net/weather.h"
+#include "net/bitcoin.h"
 #include "net/wifi_manager.h"
 #include "nvs_flash.h"
 #include "ui/i18n.h"
@@ -47,9 +46,9 @@ typedef struct {
 } app_evt_t;
 
 static QueueHandle_t s_queue;
+static bitcoin_data_t s_bitcoin;
 static geo_location_t s_location;
 static bool s_have_location;
-static weather_data_t s_weather;
 static int64_t s_next_refresh_ms;
 
 static int64_t now_ms(void)
@@ -98,7 +97,7 @@ static void report_failure(const char *title, const char *detail)
 {
     bool have_screen;
     if (bsp_display_lock(0)) {
-        have_screen = ui_weather_has_data();
+        have_screen = ui_btc_has_data();
         bsp_display_unlock();
     } else {
         have_screen = false;
@@ -137,7 +136,7 @@ static void start_sntp_once(void)
 static void push_link_state(void)
 {
     if (bsp_display_lock(0)) {
-        ui_weather_set_link(wifi_mgr_get_state(), wifi_mgr_rssi());
+        ui_btc_set_link(wifi_mgr_get_state(), wifi_mgr_rssi());
         bsp_display_unlock();
     }
 }
@@ -158,12 +157,6 @@ static void do_scan(void)
     }
 }
 
-/**
- * @brief Refresh location (once) and weather, then repaint.
- *
- * The location is resolved only the first time and then reused: this is a fixed
- * display on a desk, and every extra call burns the free tier's quota.
- */
 static void do_refresh(void)
 {
     if (wifi_mgr_get_state() != WIFI_MGR_CONNECTED) {
@@ -173,58 +166,26 @@ static void do_refresh(void)
     }
 
     if (bsp_display_lock(0)) {
-        ui_weather_set_busy(true);
+        ui_btc_set_busy(true);
         bsp_display_unlock();
     }
 
-    if (!s_have_location) {
-        show_status(T(STR_LOCATING), T(STR_LOCATING_DETAIL), true);
-        if (geo_resolve(&s_location) == ESP_OK) {
-            s_have_location = true;
-        } else {
-            ESP_LOGE(TAG, "geolocation failed");
-            report_failure(T(STR_LOC_FAILED), T(STR_LOC_FAILED_MSG));
-            s_next_refresh_ms = now_ms() + RETRY_INTERVAL_MS;
-            if (bsp_display_lock(0)) {
-                ui_weather_set_busy(false);
-                bsp_display_unlock();
-            }
-            return;
-        }
-    }
-
-    esp_err_t err = weather_fetch(&s_location, &s_weather);
-
-    /*
-     * Public holidays for whichever years the forecast window touches — near
-     * New Year it straddles two. Best-effort: if the lookup fails the forecast
-     * still renders, just without holidays flagged.
-     */
-    if (err == ESP_OK) {
-        int last_year = 0;
-        for (int i = 0; i < s_weather.day_count; i++) {
-            int y = atoi(s_weather.days[i].date);
-            if (y > 1970 && y != last_year) {
-                holidays_ensure(&s_location, y);
-                last_year = y;
-            }
-        }
-    }
+    esp_err_t err = bitcoin_fetch(&s_bitcoin);
 
     if (bsp_display_lock(0)) {
         if (err == ESP_OK) {
-            ui_weather_update(&s_location, &s_weather);
-            ui_weather_set_link(wifi_mgr_get_state(), wifi_mgr_rssi());
+            ui_btc_update(&s_bitcoin);
+            ui_btc_set_link(wifi_mgr_get_state(), wifi_mgr_rssi());
             ui_show_weather();
         }
-        ui_weather_set_busy(false);
+        ui_btc_set_busy(false);
         bsp_display_unlock();
     }
 
     if (err == ESP_OK) {
         s_next_refresh_ms = now_ms() + REFRESH_INTERVAL_MS;
     } else {
-        ESP_LOGE(TAG, "weather fetch failed: %s", esp_err_to_name(err));
+        ESP_LOGE(TAG, "Bitcoin fetch failed: %s", esp_err_to_name(err));
         s_next_refresh_ms = now_ms() + RETRY_INTERVAL_MS;
         report_failure(T(STR_WX_FAILED), T(STR_WX_FAILED_MSG));
     }
